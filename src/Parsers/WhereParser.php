@@ -56,10 +56,8 @@ class WhereParser
             $paramName = $arrowFn->params[0]->var->name;
             $this->arrowParam = $paramName;
 
-
             // Parse the arrow function expression
             $result = $this->parseExpression($arrowFn->expr);
-
             $this->conditions[] = new SQLCondition($result['sql']);
             $this->params = array_merge($this->params, $result['params']);
             return true;
@@ -108,6 +106,20 @@ class WhereParser
             return [
                 'sql' => "NOT ({$inner['sql']})",
                 'params' => $inner['params']
+            ];
+        }
+
+        // Unary minus / plus: -1, -1.5, -$captured, +5
+        if ($node instanceof Expr\UnaryMinus || $node instanceof Expr\UnaryPlus) {
+            $inner = $this->parseExpression($node->expr);
+
+            if ($inner['sql'] !== '?' || !is_numeric($inner['params'][0] ?? null))
+                throw new Exception("Unary +/- is only supported on numeric values");
+
+            $value = $inner['params'][0];
+            return [
+                'sql' => '?',
+                'params' => [$node instanceof Expr\UnaryMinus ? -$value : +$value]
             ];
         }
 
