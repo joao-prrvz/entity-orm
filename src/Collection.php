@@ -111,7 +111,9 @@ class Collection
     public function where(callable $predicate): Collection
     {
         $collection = clone $this;
-        $collection->builder->where($predicate);
+        $result = $collection->builder->where($predicate);
+        if (!$result)
+            $collection->_items = array_filter($collection->items, $predicate);
         return $collection;
     }
 

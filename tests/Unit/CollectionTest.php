@@ -54,8 +54,8 @@ class CollectionTest extends TestCase
     public function where()
     {
         $user = static::getDB()->users
-            ->where(fn($u) => $u->id == 1)->first();
-        $this->assertEquals(1, $user->id);
+            ->where(fn($u) => $u->id == 2)->first();
+        $this->assertEquals(2, $user->id);
     }
 
     #[Test]
@@ -67,6 +67,20 @@ class CollectionTest extends TestCase
 
         foreach ($users->items as $user)
             $this->assertContains($user->id, [1, 2]);
+    }
+
+    #[Test]
+    public function where_unparsable()
+    {
+        $user = static::getDB()->users
+            ->where(fn($u) => $this->unparsablePredicate($u))->first();
+        $this->assertEquals(2, $user->id);
+    }
+
+    #[Test]
+    private function unparsablePredicate(User $user)
+    {
+        return $user->id == 2;
     }
 
     #[Test]
