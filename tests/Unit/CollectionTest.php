@@ -314,6 +314,240 @@ class CollectionTest extends TestCase
         $this->assertNull($col->first());
     }
 
+        /* ------------------------------------------------------------------ *
+     * clear(): generic tests
+     * ------------------------------------------------------------------ */
+
+    #[Test]
+    #[DataProvider('models')]
+    public function clear_is_persisted_in_database(string $class, string $prop)
+    {
+        $this->collection($prop)->clear();
+
+        // Read through a brand new Collection instance, not the one we cleared
+        $fresh = $this->collection($prop);
+        $this->assertEquals(0, $fresh->length);
+        $this->assertCount(0, $fresh->items);
+    }
+
+    #[Test]
+    #[DataProvider('models')]
+    public function clear_twice_does_not_throw(string $class, string $prop)
+    {
+        $col = $this->collection($prop);
+        $col->clear();
+        $col->clear();
+
+        $this->assertEquals(0, $col->length);
+    }
+
+    #[Test]
+    #[DataProvider('models')]
+    public function clear_does_not_mutate_original_query(string $class, string $prop)
+    {
+        $col = $this->collection($prop);
+        $sqlBefore = $col->sql;
+
+        $col->clear();
+
+        $this->assertSame($sqlBefore, $col->sql);
+        $this->assertStringNotContainsStringIgnoringCase('DELETE', $col->sql);
+    }
+
+    /* ---- clear on a filtered collection (parsed WHERE) ---- */
+
+    #[Test]
+    #[DataProvider('models')]
+    public function clear_with_where_deletes_only_matching_rows(string $class, string $prop)
+    {
+        $col = $this->collection($prop);
+        if ($col->length < 2)
+            $this->markTestSkipped("Need at least 2 rows in $prop");
+
+        $before = $col->length;
+        $id = $col->first()->id;
+
+        $filtered = $col->where(fn($m) => $m->id == $id);
+        $this->assertParsed($filtered);
+        $filtered->clear();
+
+        $fresh = $this->collection($prop);
+        $this->assertEquals($before - 1, $fresh->length);
+        $this->assertCount(0, $fresh->where(fn($m) => $m->id == $id)->items);
+    }
+
+    #[Test]
+    #[DataProvider('models')]
+    public function clear_with_where_without_match_deletes_nothing(string $class, string $prop)
+    {
+        $col = $this->collection($prop);
+        $before = $col->length;
+
+        $result = $col->where(fn($m) => $m->id == -1);
+        $this->assertParsed($result);
+        $result->clear();
+
+        $this->assertEquals($before, $this->collection($prop)->length);
+    }
+
+    #[Test]
+    #[DataProvider('models')]
+    public function clear_with_chained_where_deletes_only_matching_rows(string $class, string $prop)
+    {
+        $col = $this->collection($prop);
+        if ($col->length < 2)
+            $this->markTestSkipped("Need at least 2 rows in $prop");
+
+        $before = $col->length;
+        $id = $col->first()->id;
+
+        $col->where(fn($m) => $m->id > 0)
+            ->where(fn($m) => $m->id == $id)
+            ->clear();
+
+        $this->assertEquals($before - 1, $this->collection($prop)->length);
+    }
+
+    /* ---- clear on an in-memory collection (unparsable WHERE) ---- */
+
+    #[Test]
+    #[DataProvider('models')]
+    public function clear_on_unparsable_where_deletes_only_matching_rows(string $class, string $prop)
+    {
+        $col = $this->collection($prop);
+        if ($col->length < 2)
+            $this->markTestSkipped("Need at least 2 rows in $prop");
+
+        $before = $col->length;
+        $id = $col->first()->id;
+
+        $filtered = $col->where(fn($m) => $this->unparsableIdEquals($m, $id));
+        $this->assertNotParsed($filtered);
+        $filtered->clear();
+
+        $fresh = $this->collection($prop);
+        $this->assertEquals($before - 1, $fresh->length);
+        $this->assertCount(0, $fresh->where(fn($m) => $m->id == $id)->items);
+    }
+
+    /**
+     * clear() ends up calling remove() with zero items here.
+     * That must be a no-op, NOT "delete everything" or invalid SQL.
+     */
+    #[Test]
+    #[DataProvider('models')]
+    public function clear_on_unparsable_where_without_match_deletes_nothing(string $class, string $prop)
+    {
+        $col = $this->collection($prop);
+        $before = $col->length;
+
+        $result = $col->where(fn($m) => $this->unparsableIdEquals($m, -1));
+        $this->assertNotParsed($result);
+        $result->clear();
+
+        $this->assertEquals($before, $this->collection($prop)->length);
+    }
+
+    /* ---- clear on a take() collection ---- */
+
+    /**
+     * Likely to fail if DeleteQuery ignores LIMIT/OFFSET: the table
+     * would be wiped instead of just the first row.
+     */
+    #[Test]
+    #[DataProvider('models')]
+    public function clear_on_taken_collection_deletes_only_taken_rows(string $class, string $prop)
+    {
+        $col = $this->collection($prop);
+        if ($col->length < 2)
+            $this->markTestSkipped("Need at least 2 rows in $prop");
+
+        $before = $col->length;
+
+        $col->take(1)->clear();
+
+        $this->assertEquals($before - 1, $this->collection($prop)->length);
+    }
+
+    /* ------------------------------------------------------------------ *
+     * clear(): generic tests that need to build new instances
+     * ------------------------------------------------------------------ */
+
+    #[Test]
+    #[DataProvider('creatableModels')]
+    public function clear_then_add_works(string $class, string $prop, callable $factory)
+    {
+        $col = $this->collection($prop);
+        $col->clear();
+
+        $col->add($factory(1));
+
+        $this->assertEquals(1, $col->length);
+        $this->assertInstanceOf($class, $col->first());
+    }
+
+    #[Test]
+    #[DataProvider('creatableModels')]
+    public function clear_removes_newly_added_items(string $class, string $prop, callable $factory)
+    {
+        $col = $this->collection($prop);
+        $col->add($factory(1), $factory(2));
+
+        $col->clear();
+
+        $this->assertEquals(0, $this->collection($prop)->length);
+    }
+
+    /* ------------------------------------------------------------------ *
+     * clear(): User-specific tests (depend on seeded data)
+     * ------------------------------------------------------------------ */
+
+    #[Test]
+    public function clear_with_where_keeps_other_users()
+    {
+        $db = static::getDB();
+
+        $db->users->where(fn($u) => $u->id == 1)->clear();
+
+        $this->assertNull($db->users->where(fn($u) => $u->id == 1)->first());
+        $this->assertNotNull($db->users->where(fn($u) => $u->id == 2)->first());
+    }
+
+    #[Test]
+    public function clear_with_or_where_deletes_both_matches()
+    {
+        $db = static::getDB();
+        $before = $db->users->length;
+
+        $db->users->where(fn($u) => $u->id == 1 || $u->id == 2)->clear();
+
+        $this->assertEquals($before - 2, $db->users->length);
+    }
+
+    #[Test]
+    public function clear_on_unparsable_where_keeps_other_users()
+    {
+        $db = static::getDB();
+
+        // unparsablePredicate() only matches id == 2
+        $db->users->where(fn($u) => $this->unparsablePredicate($u))->clear();
+
+        $this->assertNull($db->users->where(fn($u) => $u->id == 2)->first());
+        $this->assertNotNull($db->users->where(fn($u) => $u->id == 1)->first());
+    }
+
+    #[Test]
+    public function clear_pets_does_not_touch_users()
+    {
+        $db = static::getDB();
+        $usersBefore = $db->users->length;
+
+        $db->pets->clear();
+
+        $this->assertEquals(0, $db->pets->length);
+        $this->assertEquals($usersBefore, $db->users->length);
+    }
+
     #[Test]
     #[DataProvider('models')]
     public function remove_deletes_only_given_item(string $class, string $prop)
