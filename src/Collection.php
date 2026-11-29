@@ -22,6 +22,8 @@ class Collection
 
     public int $length {
         get {
+            if ($this->_items !== null)
+                return count($this->_items);
             $collection = clone $this;
             $collection->builder->count();
             $sttmt = $collection->run();
@@ -47,6 +49,13 @@ class Collection
                     $values
                 );
             return array_map(fn($data) => $this->instanciate($data), $values);
+        }
+    }
+
+    public ?string $sql { 
+        get {
+            return $this->_items === null
+                ? $this->builder->sql : null;
         }
     }
 
@@ -90,7 +99,9 @@ class Collection
      */
     public function remove(mixed ...$items): void
     {
-        $collection = clone $this;
+        $collection = $this->_items === null 
+            ? clone $this 
+            : $collection = new Collection($this->builder->refModel->getName(), $this->ctx);
         $collection->builder->delete(...$items);
         $collection->run();
     }
@@ -98,6 +109,10 @@ class Collection
     public function clear(): void
     {
         $collection = clone $this;
+        if ($collection->_items !== null) {
+            $collection->remove(...$collection->_items);
+            return;
+        }
         $collection->builder->query = new DeleteQuery($collection->builder->table);
         $collection->run();
     }
@@ -143,6 +158,10 @@ class Collection
     public function take(int $limit, int $offset = 0): Collection
     {
         $collection = clone $this;
+        if ($this->_items !== null) {
+            $collection->_items = array_splice($collection->_items, $offset, $limit);
+            return $collection;
+        }
         $collection->builder->limit = $limit;
         $collection->builder->offset = $offset;
         return $collection;
