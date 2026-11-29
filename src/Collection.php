@@ -113,8 +113,15 @@ class Collection
             $collection->remove(...$collection->_items);
             return;
         }
+        $sql = $this->sql;
         $collection->builder->query = new DeleteQuery($collection->builder->table);
-        $collection->run();
+        try {
+            $collection->run();
+        } catch (\Throwable $th) {
+            $collection = clone $this;
+            $collection->_items = $collection->items;
+            $collection->clear(); 
+        }
     }
     
     /**
