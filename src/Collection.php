@@ -110,7 +110,8 @@ class Collection
     {
         $collection = clone $this;
         if ($collection->_items !== null) {
-            $collection->remove(...$collection->_items);
+            if ($collection->length > 0)
+                $collection->remove(...$collection->_items);
             return;
         }
         $sql = $this->sql;
